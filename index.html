@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Laserschweißen Simulator</title>
+<meta name="claude:search" content="Interaktiver Simulator für Laserschweißen mit pendelndem Strahl (Wobble). Mit vier Reglern für Breite, Frequenz, Vorschub und Fokusgröße sieht man live, wie die Schweißnaht von oben aussieht, samt Spurabstand und Überlappung. Eine verschiebbare Lupe, die man ein- und ausschalten kann, vergrößert einen Ausschnitt. Zwei Einstellungen A und B lassen sich nebeneinander vergleichen. Dunkle Stahlplatten mit glühender Naht über einem gelben Bedienfeld. Auch: laser welding wobble visualizer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd91a,#1d1d1b);--ink:light-dark(#171613,#f5f2e8);--line:light-dark(#171613,#ffd91a);--soft:light-dark(#f2c800,#2b2b28);--on:light-dark(#ffd91a,#1d1d1b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,Arial,sans-serif;overflow-x:clip}
+.in{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.05;margin:0}h2{font-size:22px;line-height:1.2;margin:0 0 6px}p{margin:0;max-width:68ch}
+button,select{font:600 16px Barlow,Arial,sans-serif;min-height:44px;padding:0 14px;border:2px solid var(--line);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
+select{background:var(--bg)}
+button:disabled{opacity:.45;cursor:default}button:hover:enabled{background:var(--soft)}:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header .in{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding-block:14px}
+.play{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#stage{position:sticky;top:0;z-index:1;background:#33373a;height:clamp(290px,52vh,520px)}
+canvas{display:block;width:100%;height:100%}canvas:focus-visible{outline-color:#fff;outline-offset:-4px}
+</style>
+<header><div class="in"><h1>Laserschweißen: Naht von oben</h1><div class="play">
+<label for="slow">Zeitlupe</label><select id="slow"><option value="1">Echtzeit</option><option value="5">5-fach</option><option value="20" selected>20-fach</option><option value="100">100-fach</option></select><button id="lupe" type="button">Lupe aus</button><button id="home" type="button" disabled>Lupe zurücksetzen</button><button id="cmp" type="button">A und B vergleichen</button><button id="pause" type="button">Pause</button></div></div></header>
+<div id="stage"><canvas id="c" tabindex="0" role="group" aria-label="Animierte Draufsicht: Der Laserstrahl pendelt quer zur Fuge und hinterlässt eine Schweißnaht. Pfeiltasten verschieben die Lupe."></canvas></div>
+<style>
+.ctl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 32px;padding-block:22px 16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;font-size:19px}
+.num{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:500}
+input[type=number]{width:84px;height:44px;font:700 22px Barlow,Arial,sans-serif;text-align:right;color:var(--ink);background:transparent;border:0;border-bottom:2px solid var(--line)}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;background:var(--line);border-radius:3px}
+input[type=range]::-moz-range-track{height:6px;background:var(--line);border-radius:3px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#e33a12;border:3px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#e33a12;border:3px solid var(--ink)}
+#tabs{display:flex;flex-wrap:wrap;gap:10px;padding-top:20px}#tabs[hidden]{display:none}#tabs [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#pre{display:flex;flex-wrap:wrap;gap:10px;padding-bottom:26px}
+@media(max-width:1000px){.ctl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ctl{grid-template-columns:minmax(0,1fr);gap:4px;padding-top:10px}}
+</style>
+<main><div class="in"><div id="tabs" hidden><button type="button" id="ta">Einstellung A</button><button type="button" id="tb">Einstellung B</button><button type="button" id="copy"></button></div><div class="ctl" id="ctl">
+<div><div class="top"><label for="b">Breite</label><span class="num"><input type="number" id="bn" aria-label="Breite in Millimeter" min="0" max="6" step="0.1" value="3">mm</span></div><input type="range" id="b" min="0" max="6" step="0.1" value="3"><p>Wie weit der Strahl quer zur Fuge pendelt.</p></div>
+<div><div class="top"><label for="f">Frequenz</label><span class="num"><input type="number" id="fn" aria-label="Frequenz in Hertz" min="5" max="300" step="1" value="150">Hz</span></div><input type="range" id="f" min="5" max="300" step="1" value="150"><p>Wie oft er pro Sekunde hin und her pendelt.</p></div>
+<div><div class="top"><label for="v">Vorschub</label><span class="num"><input type="number" id="vn" aria-label="Vorschub in Millimeter pro Sekunde" min="1" max="60" step="0.5" value="10">mm/s</span></div><input type="range" id="v" min="1" max="60" step="0.5" value="10"><p>Wie schnell der Kopf entlang der Fuge fährt.</p></div>
+<div><div class="top"><label for="d">Fokusgröße</label><span class="num"><input type="number" id="dn" aria-label="Fokusgröße, Durchmesser in Mikrometer" min="40" max="200" step="5" value="100">µm</span></div><input type="range" id="d" min="40" max="200" step="5" value="100"><p>Wie groß der Laserpunkt auf dem Blech ist.</p></div>
+</div><div id="pre" aria-label="Beispiele"></div></div></main>
+<style>
+.res{background:light-dark(#171613,#ffd91a);color:light-dark(#fff,#171613);padding-block:28px}
+.res .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px 48px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 28px;margin:0}dd{margin:0;font-size:28px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}dt{font-size:15px}
+.note{padding-block:24px 40px}
+@media(max-width:1000px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#res.two{grid-template-columns:repeat(2,minmax(0,1fr))}#res.two dl{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:20px}.set{font-weight:600;margin-bottom:12px}
+@media(max-width:640px){#res.two,.res .in{grid-template-columns:minmax(0,1fr)}dd{font-size:24px}}
+</style>
+<section class="res"><div class="in" id="res"></div></section>
+<div class="in note"><p>Vereinfachtes Modell: Der Strahl pendelt sinusförmig, jede Spur wird genau so breit wie der eingestellte Fokus. In Wirklichkeit ist das Schmelzbad meist deutlich breiter als der Fokus, echte Nähte schließen sich also oft früher. Ein größerer Punkt überlappt leichter, verteilt die gleiche Leistung aber auf mehr Fläche. Die Glühfarben sind nur zur Veranschaulichung. Laserleistung, Material, Blechdicke und Draht sind nicht berücksichtigt, daher sagt das Bild nichts über Einbrand oder Festigkeit. Echte Einstellungen immer mit einer Probenaht prüfen.</p></div>
+<script>{
+/* Aufbau: 1 Modell · 2 Zustand · 3 Zeichnen · 4 Anzeige · 5 Lupe · 6 Animation · 7 Bedienung
+   Einheiten im Code: mm, Hz, mm/s. Nur der Fokus wird in µm eingestellt und gespeichert. */
+
+// ---------- 1 Modell: reine Berechnung, ohne DOM und ohne Zustand ----------
+const COOLING=.25;          // Abkühlzeit der Glühfarbe in s, nur zur Veranschaulichung
+const MIN_WIDTH=.05;        // darunter gilt die Naht als Strich ohne Pendeln
+const LIMITS={frequency:300,focus:200};
+const EPS=1e-9;
+
+function weld({width,frequency,feed,focus}){
+  const spot=focus/1000,pitch=feed/frequency;
+  return{spot,pitch,wobbles:width>=MIN_WIDTH,
+    overlap:Math.max(0,1-pitch/spot),
+    peakSpeed:width>=MIN_WIDTH?Math.hypot(feed,Math.PI*width*frequency):feed,
+    secondsPer100:100/feed,totalWidth:width+spot,spotArea:Math.PI/4*spot**2};
+}
+function closingHint({frequency,feed},{spot,pitch}){
+  const minFrequency=Math.ceil(feed/spot-EPS),maxFeed=Math.floor(spot*frequency*2+EPS)/2,minFocus=Math.ceil(pitch*200-EPS)*5,ways=[];
+  if(minFrequency<=LIMITS.frequency)ways.push(`ab ${minFrequency} Hz`);
+  if(maxFeed>=1)ways.push(`mit höchstens ${format(maxFeed,1)} mm/s`);
+  if(minFocus<=LIMITS.focus)ways.push(`ab ${minFocus} µm Fokusgröße`);
+  return ways.length?`Die Naht schließt sich ${ways.join(' oder ')}.`:'Dafür müssen mehrere Werte zusammen geändert werden.';
+}
+function verdict(params){
+  const w=weld(params);
+  if(!w.wobbles)return['Gerade Strichnaht','Ohne Breite pendelt der Strahl nicht. Die Frequenz hat dann keine Wirkung, und die Naht ist nur so breit wie eine einzelne Spur.'];
+  if(w.pitch<=w.spot+EPS)return['Die Naht ist geschlossen','Die Spuren berühren oder überlappen sich auch am Rand. Mehr Frequenz, weniger Vorschub oder ein größerer Fokus schiebt sie noch dichter zusammen.'];
+  if(params.width<=w.spot+EPS)return['Durchgehende Naht mit welligem Rand','Der Strahl pendelt höchstens um eine Fokusbreite. Die Mitte der Fuge bleibt deshalb immer bedeckt, nur der Rand ist leicht gewellt.'];
+  if(w.pitch<=2*w.spot+EPS)return['Der Nahtrand wird wellig','In der Mitte liegen die Spuren dicht, am Rand bleiben Lücken. '+closingHint(params,w)];
+  return['Lücken: Der Zickzack ist sichtbar','Der Kopf fährt zwischen zwei Pendelbewegungen zu weit für diesen Punkt. '+closingHint(params,w)];
+}
+function format(n,digits){return n.toLocaleString('de-DE',{minimumFractionDigits:digits,maximumFractionDigits:digits})}
+
+// ---------- 2 Zustand ----------
+const $=id=>document.getElementById(id);
+const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+// key ist zugleich die id des Reglers (Zahlenfeld: key+'n') und der Name im Speicher
+const FIELDS=[{name:'width',key:'b'},{name:'frequency',key:'f'},{name:'feed',key:'v'},{name:'focus',key:'d'}];
+const PRESETS=[
+  {label:'Geschlossene Naht',width:3,frequency:150,feed:10,focus:100},
+  {label:'Kleiner Fokus: Lücken',width:3,frequency:100,feed:20,focus:60},
+  {label:'Großer Fokus schließt Lücken',width:3,frequency:100,feed:20,focus:200},
+  {label:'Breite Naht',width:5,frequency:200,feed:10,focus:100},
+  {label:'Ohne Pendeln',width:0,frequency:150,feed:10,focus:100}];
+// phase: Pendelungen seit Start, travel: gefahrener Weg in mm, streak: Pendelungen seit dem letzten Bild
+const newRun=({width,frequency,feed,focus})=>({params:{width,frequency,feed,focus},phase:40.2,travel:0,streak:0});
+const state={
+  runs:[newRun(PRESETS[0]),newRun(PRESETS[1])],active:0,compare:false,
+  playing:!matchMedia('(prefers-reduced-motion:reduce)').matches,
+  lens:{on:true,x:null,y:null}};      // Lupenmitte in mm ab Strahlkopf und Fuge, null = Nahtrand
+const activeParams=()=>state.runs[state.active].params;
+
+function readStore(key){try{return JSON.parse(localStorage.getItem(key))}catch(e){return null}}
+function writeStore(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(e){}}
+function save(){
+  const data={S:state.runs.map(run=>Object.fromEntries(FIELDS.map(({name,key})=>[key,run.params[name]]))),act:state.active,cmp:state.compare,slow:$('slow').value};
+  writeStore('schweissen',data);return data;
+}
+function restore(data){
+  if(!Array.isArray(data?.S))return;
+  state.runs.forEach((run,i)=>{for(const{name,key}of FIELDS){const n=data.S[i]?.[key];if(Number.isFinite(n))run.params[name]=clamp(n,+$(key).min,+$(key).max)}});
+  state.compare=data.cmp===true;state.active=state.compare&&data.act===1?1:0;
+  if([...$('slow').options].some(o=>o.value===data.slow))$('slow').value=data.slow;
+}
+function restoreLens(data){
+  if(!data||typeof data!=='object')return;
+  const both=Number.isFinite(data.x)&&Number.isFinite(data.y);
+  state.lens={on:data.on!==false,x:both?data.x:null,y:both?data.y:null};
+}
+
+// ---------- 3 Zeichnen ----------
+const canvas=$('c'),ctx=canvas.getContext('2d');
+const view={width:0,height:0};
+const LENS_SCALE=180;       // Pixel je mm in der Lupe
+const YELLOW='#ffd91a',WHITE='#fff',HOT='#fffbe8',RED='#e33a12';
+const HEAT=[[0,125,136,143],[.08,142,122,92],[.25,150,42,20],[.5,238,92,20],[.8,255,205,80],[1,255,252,232]];
+const heatAt=age=>Math.exp(-age/COOLING);
+function heatColor(heat,shade=1){
+  let i=1;while(i<HEAT.length-1&&heat>HEAT[i][0])i++;
+  const from=HEAT[i-1],to=HEAT[i],mix=clamp((heat-from[0])/(to[0]-from[0]),0,1);
+  return`rgb(${[1,2,3].map(c=>Math.round((from[c]+(to[c]-from[c])*mix)*shade))})`;
+}
+function line(points,color,width){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+  points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
+}
+function disc(x,y,radius,fill,stroke){
+  ctx.fillStyle=fill;ctx.beginPath();ctx.arc(x,y,radius,0,2*Math.PI);ctx.fill();
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}
+}
+function label(text,x,y,align){
+  ctx.font='600 14px Barlow,Arial,sans-serif';ctx.textAlign=align;ctx.textBaseline='middle';
+  ctx.lineWidth=4;ctx.strokeStyle='#2b2f32';ctx.strokeText(text,x,y);ctx.fillStyle=WHITE;ctx.fillText(text,x,y);
+}
+function clipped(x,y,width,height,paint){ctx.save();ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();paint();ctx.restore()}
+function scaleBar(mm,scale,y,text){const end=16+mm*scale;line([[16,y-5],[16,y],[end,y],[end,y-5]],WHITE,2);label(text,end+8,y-3,'left')}
+function dimension([x1,y1],[x2,y2],tick){
+  const across=y1===y2?[0,tick]:[tick,0];
+  line([[x1,y1],[x2,y2]],WHITE,2);
+  for(const[x,y]of[[x1,y1],[x2,y2]])line([[x-across[0],y-across[1]],[x+across[0],y+across[1]]],WHITE,2);
+}
+function drawPlate({top,height,width,scale,travel}){
+  const shade=ctx.createLinearGradient(0,top,0,top+height);shade.addColorStop(0,'#5d6468');shade.addColorStop(1,'#3b4043');
+  ctx.fillStyle=shade;ctx.fillRect(0,top,width,height);ctx.lineCap='butt';
+  const loop=width+300;
+  for(let i=0;i<50;i++){      // Schleifspuren, die mit dem Vorschub wandern
+    const y=top+(i*97.3)%height,length=60+(i*53)%200,x=((i*211-travel*scale)%loop+loop)%loop-250;
+    line([[x,y],[x+length,y]],i%2?'rgba(255,255,255,.05)':'rgba(0,0,0,.09)',1);
+  }
+}
+
+// Rechnet eine Stelle der Pendelbahn (in Pendelungen) in Pixel um
+function trackGeometry(run,{scale,headX,seamY}){
+  const w=weld(run.params),pitch=w.pitch*scale,spot=w.spot*scale,amplitude=run.params.width/2*scale;
+  const at=phase=>[headX-(run.phase-phase)*pitch,seamY-amplitude*Math.sin(2*Math.PI*phase)];
+  const path=(from,to)=>{   // so fein, dass die Kurve in jedem Maßstab rund bleibt
+    const steps=clamp(Math.ceil((to-from)*(pitch+4*amplitude)/10),Math.ceil((to-from)*24),2000),points=[];
+    for(let i=0;i<=steps;i++)points.push(at(from+(to-from)*i/steps));
+    return points;
+  };
+  return{...w,pitch,spot,amplitude,at,path,isOpen:w.wobbles&&w.pitch>w.spot+EPS};
+}
+// Spuren liegen enger als 3 Pixel: als Fläche statt einzeln zeichnen
+function drawBand(run,track,{width,scale,headX,seamY}){
+  const half=track.amplitude+track.spot/2,round=Math.min(half,track.spot/2),glow=ctx.createLinearGradient(0,0,headX,0);
+  for(let i=0;i<=40;i++)glow.addColorStop(i/40,heatColor(heatAt(headX*(1-i/40)/scale/run.params.feed)));
+  ctx.fillStyle='rgba(20,18,16,.55)';ctx.fillRect(0,seamY-half-1.5,headX,2*half+3);
+  ctx.globalAlpha=track.isOpen?.6:1;ctx.fillStyle=glow;ctx.beginPath();
+  ctx.moveTo(0,seamY-half);ctx.lineTo(headX,seamY-half);
+  ctx.arcTo(headX+round,seamY-half,headX+round,seamY,round);ctx.arcTo(headX+round,seamY+half,headX,seamY+half,round);
+  ctx.lineTo(0,seamY+half);ctx.fill();ctx.globalAlpha=1;
+  const gap=9,bulge=Math.min(half,4),first=headX-(run.travel*scale)%gap;
+  ctx.strokeStyle='rgba(0,0,0,.13)';ctx.lineWidth=1;
+  for(let x=first-Math.max(0,Math.floor((first-width)/gap))*gap;x>0;x-=gap){ctx.beginPath();ctx.ellipse(x-bulge,seamY,bulge,half,0,-Math.PI/2,Math.PI/2);ctx.stroke()}
+}
+// Jede halbe Pendelung einzeln, von alt nach neu, damit sich die Spuren richtig überdecken
+function drawStrokes(run,track,{width,headX}){
+  const{frequency}=run.params,{spot,pitch,path,at}=track;
+  const outline=spot+Math.min(2,spot*.35),core=Math.max(1,spot-1);
+  const pieces=Math.max(1,Math.ceil(.5/frequency/COOLING*24));   // Farbabstufungen je halber Pendelung
+  for(let i=Math.floor((run.phase-(headX+spot*2)/pitch)*2);;i++){
+    const start=i/2-.25,end=Math.min(run.phase,start+.5);
+    if(start>=run.phase||at(start)[0]>width+spot)break;
+    const parts=[];
+    for(let j=0;j<pieces;j++){
+      const from=start+j*.5/pieces,to=Math.min(end,from+.5/pieces);
+      if(to>from)parts.push({points:path(from,to),heat:heatAt((run.phase-to)/frequency)});
+    }
+    for(const part of parts)line(part.points,heatColor(part.heat,.5),outline);
+    for(const part of parts)line(part.points,heatColor(part.heat),core);
+    if(spot>6&&heatAt((run.phase-end)/frequency)<.4)line(path(start,end).map(([x,y])=>[x+spot*.12,y]),'rgba(255,255,255,.14)',spot*.25);
+  }
+}
+// Zeigt den ganzen Weg seit dem letzten Bild. Ein einzelner Punkt stünde bei 60, 120, … Hz scheinbar still.
+function drawBeam(run,track,glowSize){
+  const{spot,at,path}=track,[x,y]=at(run.phase),blurred=track.wobbles&&run.streak>=.5;
+  if(track.wobbles&&run.streak>.02){
+    const trail=path(run.phase-run.streak,run.phase);
+    if(blurred)line(trail,'rgba(255,170,60,.35)',spot+glowSize*.6);
+    line(trail,HOT,Math.max(1.5,spot));
+  }
+  if(blurred)return;
+  const radius=spot/2+glowSize,glow=ctx.createRadialGradient(x,y,spot/2,x,y,radius);
+  glow.addColorStop(0,'rgba(255,170,60,.8)');glow.addColorStop(1,'rgba(255,90,0,0)');
+  disc(x,y,radius,glow);disc(x,y,Math.max(1.5,spot/2),HOT,spot>6?RED:null);
+}
+function drawSeam(run,frame,glowSize){
+  const track=trackGeometry(run,frame),{width,scale,headX,seamY}=frame;
+  ctx.lineCap='butt';line([[0,seamY],[width,seamY]],'#17191a',Math.max(2,.05*scale));
+  ctx.lineCap=ctx.lineJoin='round';
+  if(headX>1){if(!track.wobbles||track.pitch<3)drawBand(run,track,frame);else drawStrokes(run,track,frame)}
+  drawBeam(run,track,glowSize);ctx.lineCap='butt';
+  return track;
+}
+
+// Lage des Lupenrahmens in der Übersicht. centerX/centerY in mm, x/y/width/height in Pixeln.
+function lensFrame(run,overview,lensHeight){
+  const{width,height,scale,headX,seamY}=overview,w=width/LENS_SCALE*scale,h=lensHeight/LENS_SCALE*scale;
+  const centerX=clamp(state.lens.x??-.2*width/LENS_SCALE,(w/2-headX)/scale,(width-w/2-headX)/scale);
+  const centerY=clamp(state.lens.y??.08*lensHeight/LENS_SCALE-run.params.width/2,(h/2-seamY)/scale,(height-h/2-seamY)/scale);
+  return{centerX,centerY,x:headX+centerX*scale-w/2,y:seamY+centerY*scale-h/2,width:w,height:h,overview};
+}
+function drawOverview(run,overview,frame,{name,narrow}){
+  const{width,height,scale,headX,seamY}=overview,seamWidth=run.params.width;
+  drawPlate({top:0,height,width,scale,travel:run.travel});
+  const{amplitude}=drawSeam(run,overview,14);
+  if(seamWidth>=.3){
+    const x=Math.min(width-62,headX+width/LENS_SCALE*scale*.3+18);
+    dimension([x,seamY-amplitude],[x,seamY+amplitude],7);
+    label(format(seamWidth,1)+' mm',x+10,seamY-(amplitude>16?12:0),'left');
+  }
+  scaleBar(5,scale,height-12,'5 mm');label(narrow?'→':'Vorschub →',width-14,height-15,'right');
+  if(name)label(name,14,18,'left');
+  if(!frame)return;
+  ctx.fillStyle='rgba(255,217,26,.12)';ctx.fillRect(frame.x,frame.y,frame.width,frame.height);
+  ctx.strokeStyle=YELLOW;ctx.lineWidth=3;ctx.strokeRect(frame.x,frame.y,frame.width,frame.height);
+  if(state.lens.x===null&&name!=='B')label('Gelben Rahmen ziehen',name?32:14,18,'left');
+}
+function drawPitch(run,track,{width,top,bottom,headX,seamY}){
+  const edge=seamY-track.amplitude,first=Math.ceil(run.phase-(headX-24)/track.pitch)+.25;
+  if(!track.wobbles||track.pitch<5||first+1>run.phase||edge<=top+30||edge>=bottom-24)return;
+  const x1=track.at(first)[0],x2=track.at(first+1)[0],y=Math.max(top+36,edge-track.spot/2-10);
+  dimension([x1,y],[x2,y],6);
+  label(`Spurabstand ${format(weld(run.params).pitch*1000,0)} µm`,clamp(x1,8,Math.max(8,width-140)),y-17,'left');
+}
+function drawLens(run,frame,{width,top,height,narrow}){
+  const scale=LENS_SCALE,bottom=top+height;
+  const close={width,scale,headX:width/2-frame.centerX*scale,seamY:top+height/2-frame.centerY*scale};
+  drawPlate({top,height,width,scale,travel:run.travel});
+  const track=drawSeam(run,close,30);
+  drawPitch(run,track,{...close,top,bottom});
+  ctx.fillStyle='rgba(23,22,19,.85)';ctx.fillRect(width-118,bottom-80,112,74);
+  disc(width-62,bottom-52,track.spot/2,HOT,RED);label(`Fokus ${run.params.focus} µm`,width-62,bottom-20,'center');
+  if(!narrow){scaleBar(.5,scale,bottom-12,'0,5 mm');label('Lupe',width-14,top+20,'right')}
+}
+// Ein Bild mit Übersicht und Lupe. Gibt die Lage des Lupenrahmens zurück, ohne Lupe null.
+function drawPane(run,{width,height,name}){
+  const narrow=width<320,split=state.lens.on?Math.round(height*.54):height;
+  const overview={width,height:split,scale:Math.min((split-52)/6.2,width/12),headX:width*(narrow?.58:.7),seamY:split/2-8};
+  const frame=state.lens.on?lensFrame(run,overview,height-split):null;
+  clipped(0,0,width,split,()=>drawOverview(run,overview,frame,{name,narrow}));
+  if(frame){
+    clipped(0,split,width,height-split,()=>drawLens(run,frame,{width,top:split,height:height-split,narrow}));
+    ctx.fillStyle=YELLOW;ctx.fillRect(0,split-1,width,3);
+  }
+  return frame;
+}
+let frames=[];              // Lupenrahmen je Bild, für die Maus- und Touchbedienung
+const paneWidth=()=>view.width/(state.compare?2:1);
+const shownRuns=()=>state.compare?state.runs:[state.runs[state.active]];
+function draw(){
+  if(!view.width)return;
+  const width=paneWidth(),height=view.height;
+  frames=shownRuns().map((run,i)=>{
+    let frame;ctx.save();ctx.translate(i*width,0);
+    clipped(0,0,width,height,()=>{frame=drawPane(run,{width,height,name:state.compare?'AB'[i]:''})});
+    ctx.restore();return frame;
+  });
+  if(state.compare){ctx.fillStyle=YELLOW;ctx.fillRect(width-2,0,4,height)}
+}
+
+// ---------- 4 Anzeige der Ergebnisse und Knöpfe ----------
+function resultList(params){
+  const w=weld(params);
+  return'<dl>'+[
+    [w.wobbles?format(w.pitch*1000,0)+' µm':'entfällt','Spurabstand (Vorschub ÷ Frequenz)'],
+    [w.wobbles?format(w.overlap*100,0)+' %':'entfällt','Überlappung am Nahtrand'],
+    [format(w.peakSpeed,0)+' mm/s','höchste Strahlgeschwindigkeit'],
+    [format(w.secondsPer100,1)+' s','Dauer für 100 mm Naht'],
+    [format(w.totalWidth,2)+' mm','Nahtbreite gesamt (Breite + Fokus)'],
+    [format(w.spotArea,4)+' mm²','Fläche des Laserpunkts']
+  ].map(([value,name])=>`<div><dd>${value}</dd><dt>${name}</dt></div>`).join('')+'</dl>';
+}
+function showResults(){
+  $('res').className=state.compare?'in two':'in';
+  $('res').innerHTML=shownRuns().map(({params:p},i)=>{
+    const[title,text]=verdict(p),head=`<h2>${title}</h2><p>${text}</p>`;
+    return state.compare?`<div><p class="set">Einstellung ${'AB'[i]}: ${format(p.width,1)} mm, ${p.frequency} Hz, ${format(p.feed,1)} mm/s, ${p.focus} µm</p>${head}${resultList(p)}</div>`:`<div>${head}</div>${resultList(p)}`;
+  }).join('');
+}
+function showControls(){
+  for(const{name,key}of FIELDS)$(key).value=$(key+'n').value=activeParams()[name];
+  $('tabs').hidden=!state.compare;
+  $('ta').setAttribute('aria-pressed',state.active===0);$('tb').setAttribute('aria-pressed',state.active===1);
+  $('copy').textContent=`Werte von ${'BA'[state.active]} übernehmen`;
+  $('cmp').textContent=state.compare?'Vergleich beenden':'A und B vergleichen';
+}
+function update(){save();showResults();draw()}
+function updateAll(){showControls();update()}
+
+// ---------- 5 Lupe ----------
+function setLens(change){
+  Object.assign(state.lens,change);draw();
+  const frame=frames.find(Boolean);
+  if(frame&&state.lens.x!==null&&change.x!=null){   // auf den sichtbaren Bereich begrenzen
+    state.lens.x=frame.centerX;state.lens.y=frame.centerY;
+  }
+  writeStore('lupe',state.lens);
+  $('lupe').textContent=state.lens.on?'Lupe aus':'Lupe an';
+  $('home').disabled=!state.lens.on||state.lens.x===null;
+}
+let drag=null,dragged=false;
+function pointer(event,pane){
+  const box=canvas.getBoundingClientRect(),x=event.clientX-box.left,y=event.clientY-box.top;
+  pane??=state.compare&&x>=paneWidth()?1:0;
+  const px=x-pane*paneWidth(),frame=frames[pane];
+  return{x:px,y,pane,frame,inLens:!!frame&&y>=frame.overview.height,
+    onFrame:!!frame&&y<frame.overview.height&&px>frame.x-16&&px<frame.x+frame.width+16&&y>frame.y-16&&y<frame.y+frame.height+16};
+}
+canvas.addEventListener('touchstart',e=>{if(e.touches.length===1&&pointer(e.touches[0]).onFrame)e.preventDefault()},{passive:false});
+canvas.addEventListener('pointerdown',e=>{
+  drag=null;dragged=false;
+  const p=pointer(e);
+  if(e.button||!(p.onFrame||p.inLens&&e.pointerType==='mouse'))return;
+  drag={...p,mmPerPixel:p.inLens?-1/LENS_SCALE:1/p.frame.overview.scale};canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+  const p=pointer(e,drag?.pane);
+  if(!drag){canvas.style.cursor=!p.frame?'':p.onFrame||p.inLens?'grab':'pointer';return}
+  const dx=p.x-drag.x,dy=p.y-drag.y;
+  if(!dragged&&Math.hypot(dx,dy)<4)return;
+  dragged=true;canvas.style.cursor='grabbing';
+  setLens({x:drag.frame.centerX+dx*drag.mmPerPixel,y:drag.frame.centerY+dy*drag.mmPerPixel});
+});
+for(const type of['pointerup','pointercancel'])canvas.addEventListener(type,()=>{drag=null;canvas.style.cursor=''});
+canvas.addEventListener('click',e=>{
+  if(dragged){dragged=false;return}     // das Loslassen nach dem Ziehen ist kein Tippen
+  const p=pointer(e);if(!p.frame||p.inLens||p.onFrame)return;
+  const{headX,seamY,scale}=p.frame.overview;setLens({x:(p.x-headX)/scale,y:(p.y-seamY)/scale});
+});
+canvas.addEventListener('keydown',e=>{
+  const step={ArrowLeft:[-.2,0],ArrowRight:[.2,0],ArrowUp:[0,-.2],ArrowDown:[0,.2]}[e.key],frame=frames[0];
+  if(!step||!frame)return;
+  e.preventDefault();setLens({x:frame.centerX+step[0],y:frame.centerY+step[1]});
+});
+
+// ---------- 6 Animation ----------
+let request=0,lastTime=null;
+function tick(time){
+  const seconds=lastTime===null?0:Math.min(.05,(time-lastTime)/1000)/+$('slow').value;lastTime=time;
+  for(const run of state.runs){run.streak=seconds*run.params.frequency;run.phase+=run.streak;run.travel+=seconds*run.params.feed}
+  draw();request=requestAnimationFrame(tick);
+}
+function setPlaying(playing){
+  state.playing=playing;cancelAnimationFrame(request);lastTime=null;   // nie zwei Schleifen zugleich
+  $('pause').textContent=playing?'Pause':'Abspielen';
+  if(playing)request=requestAnimationFrame(tick);
+  else{for(const run of state.runs)run.streak=0;draw()}
+}
+
+// ---------- 7 Bedienung und Start ----------
+for(const{name,key}of FIELDS){
+  const slider=$(key),number=$(key+'n');
+  const apply=()=>{activeParams()[name]=+slider.value;update()};
+  slider.addEventListener('input',()=>{number.value=slider.value;apply()});
+  number.addEventListener('input',()=>{      // unfertige Eingaben erst beim Verlassen korrigieren
+    if(number.value===''||+number.value<+number.min||+number.value>+number.max)return;
+    slider.value=number.value;apply();
+  });
+  number.addEventListener('change',()=>{
+    slider.value=number.value===''?activeParams()[name]:clamp(+number.value,+number.min,+number.max);
+    number.value=slider.value;apply();
+  });
+}
+$('pre').innerHTML=PRESETS.map((preset,i)=>`<button type="button" data-i="${i}">${preset.label}</button>`).join('');
+$('pre').addEventListener('click',e=>{
+  const preset=PRESETS[e.target.dataset.i];if(!preset)return;
+  for(const{name}of FIELDS)activeParams()[name]=preset[name];
+  updateAll();
+});
+$('pause').addEventListener('click',()=>setPlaying(!state.playing));
+$('slow').addEventListener('change',save);
+$('lupe').addEventListener('click',()=>setLens({on:!state.lens.on}));
+$('home').addEventListener('click',()=>{setLens({x:null,y:null});$('lupe').focus()});
+$('cmp').addEventListener('click',()=>{state.compare=!state.compare;state.active=state.compare?1:0;updateAll()});
+$('ta').addEventListener('click',()=>{state.active=0;updateAll()});
+$('tb').addEventListener('click',()=>{state.active=1;updateAll()});
+$('copy').addEventListener('click',()=>{Object.assign(activeParams(),state.runs[1-state.active].params);updateAll()});
+
+const resizeObserver=new ResizeObserver(()=>{
+  const ratio=Math.min(2,devicePixelRatio||1);view.width=canvas.clientWidth;view.height=canvas.clientHeight;
+  canvas.width=view.width*ratio;canvas.height=view.height*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);draw();
+});
+resizeObserver.observe(canvas);
+
+const hot=self.claude?.hot;
+restore(hot?.data?.S?hot.data:readStore('schweissen'));restoreLens(readStore('lupe'));
+hot?.snapshot?.(save);
+updateAll();setLens({});setPlaying(state.playing);
+}</script>
+
+</body></html>
