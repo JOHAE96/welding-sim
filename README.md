@@ -1,6 +1,9 @@
 ---
 tags:
-  - claude-generated
+  - laser
+  - schweißen
+  - code
+  - simulator
 Datum: 2026-12-22
 ---
 
